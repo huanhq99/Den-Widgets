@@ -75,7 +75,7 @@
       "title": "AV&国产 - 123AV",
       "description": "新作/热门/有码/无码/搜索 | t.me/nostremby",
       "requiredVersion": "0.0.1",
-      "version": "1.3.0",
+      "version": "1.3.1",
       "author": "宝宝巴士",
       "icon": "https://fwd.uou.qzz.io/icon.png",
       "url": "https://fwd.uou.qzz.io/widgets/Javxx_TuT.js",
@@ -141,7 +141,7 @@
       "title": "AV&国产 - Jable",
       "description": "热门/新作/中字 | t.me/nostremby",
       "requiredVersion": "0.0.1",
-      "version": "1.2.6",
+      "version": "1.2.7",
       "author": "宝宝巴士",
       "icon": "https://fwd.uou.qzz.io/icon.png",
       "url": "https://fwd.uou.qzz.io/widgets/Jable_TuT.js",
@@ -152,7 +152,7 @@
       "title": "AV&国产 - MissAV",
       "description": "热门/最新/搜索 | t.me/nostremby",
       "requiredVersion": "0.0.1",
-      "version": "3.8.3",
+      "version": "3.8.4",
       "author": "宝宝巴士",
       "icon": "https://fwd.uou.qzz.io/icon.png",
       "url": "https://fwd.uou.qzz.io/widgets/MissAV_TuT.js",
@@ -170,16 +170,15 @@
       "compatibility": "metadata-only"
     },
     {
-      "id": "user.supjav",
+      "id": "forward.supjav.tut",
       "title": "AV&国产 - SupJAV",
       "description": "热门/最新/搜索 | t.me/nostremby",
       "requiredVersion": "0.0.1",
-      "version": "1.3.1",
+      "version": "1.3.0",
       "author": "宝宝巴士",
       "icon": "https://fwd.uou.qzz.io/icon.png",
       "url": "https://fwd.uou.qzz.io/widgets/SupJAV_TuT.js",
-      "compatibility": "metadata-only",
-      "upstreamCatalogId": "forward.supjav.tut"
+      "compatibility": "metadata-only"
     },
     {
       "id": "forward.xanimu.tut",
@@ -263,7 +262,7 @@
       "title": "短剧 - 91成人",
       "description": "短剧/漫剧/真人剧 | t.me/nostremby",
       "requiredVersion": "0.0.1",
-      "version": "1.0.2",
+      "version": "1.1.4",
       "author": "宝宝巴士",
       "icon": "https://fwd.uou.qzz.io/icon.png",
       "url": "https://fwd.uou.qzz.io/widgets/Crdj_TuT.js",
@@ -340,7 +339,7 @@
       "title": "短剧 - 黄果",
       "description": "分类/搜索 | t.me/nostremby",
       "requiredVersion": "0.0.1",
-      "version": "1.5.2",
+      "version": "1.5.6",
       "author": "宝宝巴士",
       "icon": "https://fwd.uou.qzz.io/icon.png",
       "url": "https://fwd.uou.qzz.io/widgets/Huangguo_TuT.js",
@@ -362,32 +361,10 @@
       "title": "短剧 - 红果黄剧",
       "description": "成人短剧 | t.me/nostremby",
       "requiredVersion": "0.0.1",
-      "version": "1.6.2",
+      "version": "1.6.3",
       "author": "宝宝巴士",
       "icon": "https://fwd.uou.qzz.io/icon.png",
       "url": "https://fwd.uou.qzz.io/widgets/Huangju_TuT.js",
-      "compatibility": "metadata-only"
-    },
-    {
-      "id": "forward.hongguo.tut",
-      "title": "短剧 - 红果漫剧",
-      "description": "红果短剧/漫剧 · 分类搜索播放 · 优先1080p | t.me/nostremby",
-      "requiredVersion": "0.0.1",
-      "version": "3.4.20",
-      "author": "宝宝巴士",
-      "icon": "https://fwd.uou.qzz.io/icon.png",
-      "url": "https://fwd.uou.qzz.io/widgets/Hongguo_TuT.js",
-      "compatibility": "metadata-only"
-    },
-    {
-      "id": "forward.meiyao.tut",
-      "title": "短剧 - 抖音",
-      "description": "免登录官方短剧目录 · 分类筛选热榜合集 · API播放 | t.me/nostremby",
-      "requiredVersion": "0.0.1",
-      "version": "1.4.9",
-      "author": "宝宝巴士",
-      "icon": "https://fwd.uou.qzz.io/icon.png",
-      "url": "https://fwd.uou.qzz.io/widgets/Douyin_TuT.js",
       "compatibility": "metadata-only"
     },
     {
@@ -472,7 +449,7 @@
       "title": "网盘 - 盘搜",
       "description": "盘搜站源 + 全盘同款网盘开链/通用配置 Cookie | t.me/nostremby",
       "requiredVersion": "0.0.1",
-      "version": "2.0.0",
+      "version": "2.0.5",
       "author": "宝宝巴士",
       "icon": "https://fwd.uou.qzz.io/icon.png",
       "url": "https://fwd.uou.qzz.io/widgets/PanSou_TuT.js",
@@ -483,66 +460,72 @@
       "title": "网盘 - 木偶",
       "description": "影视搜索与网盘播放，支持多版本、媒体标签和外挂字幕。| t.me/nostremby",
       "requiredVersion": "0.0.1",
-      "version": "2.2.6",
+      "version": "2.2.11",
       "author": "宝宝巴士",
       "icon": "https://fwd.uou.qzz.io/icon.png",
       "url": "https://fwd.uou.qzz.io/widgets/Muou_CatPaw_TuT.js",
-      "compatibility": "metadata-only"
+      "compatibility": "metadata-only",
+      "upstreamCatalogId": "bus.muou"
     },
     {
       "id": "catpaw.wogg",
       "title": "网盘 - 玩偶",
       "description": "影视搜索与网盘播放，支持多版本、媒体标签和外挂字幕。| t.me/nostremby",
       "requiredVersion": "0.0.1",
-      "version": "2.2.6",
+      "version": "2.2.11",
       "author": "宝宝巴士",
       "icon": "https://fwd.uou.qzz.io/icon.png",
       "url": "https://fwd.uou.qzz.io/widgets/Wogg_TuT.js",
-      "compatibility": "metadata-only"
+      "compatibility": "metadata-only",
+      "upstreamCatalogId": "bus.wogg"
     },
     {
       "id": "catpaw.drive.accounts",
       "title": "网盘 - 通用配置",
       "description": "共享网盘配置。光鸭、移动、天翼、迅雷用于全盘搜索和 TG，默认关闭。搜索“保存账号”生效。| t.me/nostremby",
       "requiredVersion": "0.0.1",
-      "version": "2.2.6",
+      "version": "2.2.11",
       "author": "宝宝巴士",
       "icon": "https://fwd.uou.qzz.io/icon.png",
       "url": "https://fwd.uou.qzz.io/widgets/DriveAccounts_TuT.js",
-      "compatibility": "metadata-only"
+      "compatibility": "metadata-only",
+      "upstreamCatalogId": "bus.drive.accounts"
     },
     {
       "id": "catpaw.huajuan",
       "title": "网盘 - 花卷",
       "description": "影视搜索与网盘播放，支持多版本、媒体标签和外挂字幕。| t.me/nostremby",
       "requiredVersion": "0.0.1",
-      "version": "2.2.6",
+      "version": "2.2.11",
       "author": "宝宝巴士",
       "icon": "https://fwd.uou.qzz.io/icon.png",
       "url": "https://fwd.uou.qzz.io/widgets/Huajuan_TuT.js",
-      "compatibility": "metadata-only"
+      "compatibility": "metadata-only",
+      "upstreamCatalogId": "bus.huajuan"
     },
     {
       "id": "catpaw.tg-channels",
       "title": "网盘 - TG频道",
       "description": "提取 Telegram 频道影视资源，支持网盘播放。| t.me/nostremby",
       "requiredVersion": "0.0.1",
-      "version": "2.2.6",
+      "version": "2.2.12",
       "author": "宝宝巴士",
       "icon": "https://fwd.uou.qzz.io/icon.png",
       "url": "https://fwd.uou.qzz.io/widgets/TGChannels_TuT.js",
-      "compatibility": "metadata-only"
+      "compatibility": "metadata-only",
+      "upstreamCatalogId": "bus.tg-channels"
     },
     {
       "id": "catpaw.woniu",
       "title": "网盘 - 蜗牛",
       "description": "共用账号模式下留空使用通用配置；仅本模块模式不回退通用配置。",
       "requiredVersion": "0.0.1",
-      "version": "2.2.6",
+      "version": "2.2.12",
       "author": "宝宝巴士",
       "icon": "https://fwd.uou.qzz.io/icon.png",
       "url": "https://fwd.uou.qzz.io/widgets/Woniu_TuT.js",
-      "compatibility": "metadata-only"
+      "compatibility": "metadata-only",
+      "upstreamCatalogId": "bus.woniu"
     }
   ]
 }
