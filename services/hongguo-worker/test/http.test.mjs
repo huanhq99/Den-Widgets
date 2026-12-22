@@ -23,8 +23,15 @@ test('single/open/suffix ranges and invalid input matrix',()=>{
 });
 test('public JS and collection are importable with no access credential disclosure',async()=>{
  const {worker}=fixture();const script=await (await worker.fetch(new Request(BASE+'/hongguo.js'),{BRIDGE_TOKEN:SECRET})).text();assert.ok(!script.includes(SECRET));assert.ok(!script.includes('__DEN_SERVICE_ORIGIN__'));
- const context=vm.createContext({});vm.runInContext(script,context);assert.equal(context.WidgetMetadata.id,'den.hongguo.cloudflare');assert.equal(context.WidgetMetadata.version,'0.1.1');assert.equal(context.WidgetMetadata.globalParams[0].value,BASE);assert.equal(context.WidgetMetadata.globalParams[1].value,'');
+ const context=vm.createContext({});vm.runInContext(script,context);assert.equal(context.WidgetMetadata.id,'den.hongguo.cloudflare');assert.equal(context.WidgetMetadata.version,'0.2.1');assert.equal(context.WidgetMetadata.globalParams[0].value,BASE);assert.equal(context.WidgetMetadata.globalParams[1].value,'');
  for(const p of ['/manifest.json','/widgets.fwd']){const data=await (await worker.fetch(new Request(BASE+p),{BRIDGE_TOKEN:SECRET})).json();assert.equal(data.widgets[0].url,BASE+'/hongguo.js');assert.ok(!JSON.stringify(data).includes(SECRET))}
+});
+test('installed module migrates legacy workers.dev server address to hongguo.denflow.app',async()=>{
+ const {worker}=fixture();const source=await(await worker.fetch(new Request(BASE+'/hongguo.js'))).text();
+ const seen=[];const context=vm.createContext({URL,URLSearchParams,Widget:{storage:{get(k,f){return f},set(){}},http:{async get(url){seen.push(url);return {status:200,data:{service:'hongguotv',apiVersion:1}}}}}});
+ vm.runInContext(source,context);
+ const ok=await context.checkConnection({serverURL:'https://den-hongguo-api.zlh20000909.workers.dev/',token:''});
+ assert.equal(ok.ok,true);assert.equal(seen[0],'https://hongguo.denflow.app/health');
 });
 test('API allows tokenless access without a configured secret and rejects missing/wrong bearer when configured',async()=>{
  const {worker,calls}=fixture();assert.equal((await worker.fetch(new Request(BASE+'/api/home'),{})).status,200);assert.equal(calls.home,1);
@@ -95,7 +102,7 @@ test('danmaku endpoint enforces bearer auth, validates query params and returns 
 });
 
 test('danmaku endpoint maps upstream error codes cleanly without leaking internals',async()=>{
- for(const [code,status] of [['ANONYMOUS_LIMITED',429],['ANONYMOUS_REJECTED',502],['UPSTREAM_EMPTY_RESPONSE',502],['UPSTREAM_ERROR',502]]){
+ for(const [code,status] of [['SIGNER_UNAVAILABLE',502],['ANONYMOUS_LIMITED',429],['ANONYMOUS_REJECTED',502],['UPSTREAM_EMPTY_RESPONSE',502],['UPSTREAM_ERROR',502]]){
   const worker=createWorker({async danmaku(){const error=new Error('secret-upstream-detail');error.code=code;throw error;}});
   const res=await run(worker,'/api/episodes/123/danmaku?seriesId=456');
   assert.equal(res.status,status,code);
@@ -110,4 +117,20 @@ test('anonymous source quota is explicit rather than a misleading generic server
  const code=await(await worker.fetch(new Request(BASE+'/hongguo.js'))).text();const context=vm.createContext({URL,URLSearchParams,Widget:{storage:{get(k,f){return f},set(){}},http:{async get(url,options={}){const res=await worker.fetch(new Request(url,{headers:options.headers}),{BRIDGE_TOKEN:SECRET});return {status:res.status,data:await res.json()}}}}});vm.runInContext(code,context);
  const argument=vm.runInContext("Object.assign(new String('hg:1:123'),{__parameters:{serverURL:"+JSON.stringify(BASE)+",token:"+JSON.stringify(SECRET)+"}})",context);
  await assert.rejects(context.loadDetail(argument),/匿名播放访问已受限/);
+});
+
+test('health reports signer mode without disclosing SIGNER_URL or SIGNER_TOKEN',async()=>{
+ const {worker}=fixture();
+ const builtinHealth=await(await worker.fetch(new Request(BASE+'/health',{headers:{Authorization:'Bearer '+SECRET}}),{BRIDGE_TOKEN:SECRET})).json();
+ assert.equal(builtinHealth.version,'0.2.1');
+ assert.equal(builtinHealth.signer,'builtin-v04.10.03');
+ const remoteRes=await worker.fetch(new Request(BASE+'/health',{headers:{Authorization:'Bearer '+SECRET}}),{
+  BRIDGE_TOKEN:SECRET,
+  SIGNER_URL:'https://private-signer.internal:19830',
+  SIGNER_TOKEN:'signer-private-token',
+ });
+ const remoteText=await remoteRes.text();
+ assert.ok(!remoteText.includes('private-signer.internal'));
+ assert.ok(!remoteText.includes('signer-private-token'));
+ assert.equal(JSON.parse(remoteText).signer,'remote');
 });

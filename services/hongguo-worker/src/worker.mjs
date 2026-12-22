@@ -5,7 +5,7 @@ import { provider } from './provider.mjs';
 import moduleTemplate from './module-template.mjs';
 
 const CHUNK = 1024 * 1024;
-const VERSION = '0.1.1';
+const VERSION = '0.2.1';
 
 export function byteRange(value, total) {
   if (!Number.isSafeInteger(total) || total < 1) return null;
@@ -65,9 +65,16 @@ export function createWorker(content = provider) {
       }, method);
       if (token && !authorized(request, token)) return json(401, { error: '访问口令不正确' }, method, { 'WWW-Authenticate': 'Bearer' });
 
+      const signerUrl = typeof env.SIGNER_URL === 'string' ? env.SIGNER_URL.trim() : '';
+      const signerToken = typeof env.SIGNER_TOKEN === 'string' ? env.SIGNER_TOKEN.trim() : '';
+      const callOptions = signerUrl
+        ? { signal: request.signal, signerUrl, signerToken }
+        : { signal: request.signal };
+
       try {
         if (url.pathname === '/health') return json(200, {
-          service: 'hongguotv', apiVersion: 1, version: VERSION, runtime: 'cloudflare-workers', upstream: 'anonymous-limited', status: 'preview',
+          service: 'hongguotv', apiVersion: 1, version: VERSION, runtime: 'cloudflare-workers',
+          upstream: 'anonymous-limited', signer: signerUrl ? 'remote' : 'builtin-v04.10.03', status: 'preview',
         }, method);
         if (url.pathname === '/api/home' || url.pathname === '/api/search') {
           const text = url.searchParams.get('page') ?? '1';
@@ -76,11 +83,11 @@ export function createWorker(content = provider) {
           if (page < 1 || page > 100) return json(400, { error: '分页参数无效' }, method);
           const searching = url.pathname === '/api/search';
           if (searching && (!query || [...query].length > 80)) return json(400, { error: '请输入 1–80 字的关键词' }, method);
-          const result = searching ? await content.search(query, page, { signal: request.signal }) : await content.home(page, { signal: request.signal });
+          const result = searching ? await content.search(query, page, callOptions) : await content.home(page, callOptions);
           return json(200, result, method);
         }
         const series = /^\/api\/series\/(\d{1,30})$/.exec(url.pathname);
-        if (series) return json(200, await content.detail(series[1], { signal: request.signal }), method);
+        if (series) return json(200, await content.detail(series[1], callOptions), method);
         const episode = /^\/api\/episodes\/(\d{1,30})\/(play|stream|danmaku)$/.exec(url.pathname);
         if (!episode) return json(404, { error: '接口不存在' }, method);
         const id = episode[1];
@@ -93,11 +100,11 @@ export function createWorker(content = provider) {
             if (!/^\d{1,9}$/.test(durationText) || Number(durationText) < 1) return json(400, { error: '时长参数无效' }, method);
             durationMs = Number(durationText);
           }
-          const result = await content.danmaku(id, { seriesId, durationMs }, { signal: request.signal });
+          const result = await content.danmaku(id, { seriesId, durationMs }, callOptions);
           return json(200, result, method);
         }
         if (episode[2] === 'play') {
-          const prepared = await content.stream(id, url.searchParams.get('fresh') === '1', { signal: request.signal });
+          const prepared = await content.stream(id, url.searchParams.get('fresh') === '1', callOptions);
           prepared.dispose?.();
           return json(200, { path: `/api/episodes/${id}/stream`, contentType: 'video/mp4' }, method);
         }
@@ -107,7 +114,7 @@ export function createWorker(content = provider) {
         let released = false;
         const release = () => { if (!released) { released = true; activeStreams--; prepared?.dispose?.(); } };
         try {
-          prepared = await content.stream(id, false, { signal: request.signal });
+          prepared = await content.stream(id, false, callOptions);
           if (!Number.isSafeInteger(prepared.total) || prepared.total < 1) throw new Error('INVALID_MEDIA_LENGTH');
           const suppliedRange = request.headers.get('Range');
           const range = byteRange(suppliedRange, prepared.total);
@@ -166,6 +173,10 @@ export function createWorker(content = provider) {
         }
       } catch (error) {
         // Provider failures can contain signed URLs/keys. Do not echo or log them.
+        if (error?.code === 'SIGNER_UNAVAILABLE') return json(502, {
+          error: '远程签名服务暂不可用，请检查 SIGNER_URL 配置。',
+          code: 'SIGNER_UNAVAILABLE',
+        }, method);
         if (error?.code === 'ANONYMOUS_LIMITED') return json(429, {
           error: '上游匿名播放访问已受限，请稍后再试。',
           code: 'UPSTREAM_ANONYMOUS_LIMITED',

@@ -5,6 +5,9 @@
   "compatibility_date": "2026-10-30",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
+  "routes": [
+    { "pattern": "hongguo.denflow.app", "custom_domain": true }
+  ],
   "preview_urls": false,
   "observability": {"enabled": false}
 }

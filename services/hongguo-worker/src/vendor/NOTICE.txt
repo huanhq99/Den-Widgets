@@ -62,3 +62,25 @@ Cookie or old Medusa/Helios headers. Anonymous registration/catalog protocol
 and the independent batch fallback retain their existing versions.
 Two real same-session episodes fully transferred and decoded via local workerd;
 this is not a statement that all upstream content is available.
+
+2026-12-15 v0.2.0 v04.10.03 real-device signing, native series detail RPC and
+optional remote signer transport (playback-v5.mjs, protocol.mjs, provider.mjs)
+are adapted from beilunyang/openhongguo v0.4.1 (commit cac5dbc0, 2026-11-24):
+https://github.com/beilunyang/openhongguo/tree/cac5dbc0
+Apache-2.0; LICENSE.openhongguo retained.
+Changes: pure Workers ESM translation of f13_v5 (variants 5 and 12 + 8-byte tail),
+xGorgonFlags (device flags 04 05), heliosV5, medusaDeviceOf and assembleMedusaV5
+with real-device status 369 (replacing emulator status 377 rejected by upstream
+since 2026-11-23), native POST /novel/player/video_detail/v1/ series detail
+parsing, aligned 7.4.3.32 PlaybackV5Pairs request framing, and optional
+SIGNER_URL / SIGNER_TOKEN delegation to openhongguo-signer (/feature-hash).
+This combined isolated backend remains distributed under GPL-3.0-only and is
+not linked or copied into any Den App target.
+
+2026-12-22 fix for empty playback model responses (adapted from
+beilunyang/openhongguo PR #30, unmerged at time of writing):
+https://github.com/beilunyang/openhongguo/pull/30
+Changes: MEDUSA_DEVICE_FLAGS zeroed (00 00 ... instead of 04 05 ...) because
+upstream rejects non-zero device risk bits in x-medusa field 10 / x-gorgon
+bytes 4-5 with HTTP 200 empty bodies on playback endpoints. Real-device layout
+and status 369 are retained.

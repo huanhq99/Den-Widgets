@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Den contributors. MIT license.
 var WidgetMetadata = {
-  id: 'den.hongguotv', title: '红果短剧', version: '1.0.0',
-  description: '连接自部署 HongguoTV 服务，浏览、搜索和按集播放。', author: 'Den',
+  id: 'den.hongguotv', title: '红果短剧', version: '1.1.0',
+  description: '连接 HongguoTV 服务（默认使用 Den 的 Cloudflare 测试接口，也可改为自部署地址），浏览、搜索和按集播放。', author: 'Den',
   site: 'https://github.com/huanhq99/Den-Widgets', requiredVersion: '0.0.1', configCheckFunction:'checkConnection',
   globalParams: [
-    { name: 'serverURL', title: '红果服务地址', type: 'input', value: '', required: true },
+    { name: 'serverURL', title: '红果服务地址', type: 'input', value: 'https://hongguo.denflow.app', required: true },
     { name: 'token', title: '服务口令（可选）', type: 'input', value: '' }
   ],
   modules: [{ id: 'home', title: '推荐短剧', functionName: 'loadHome', params: [{name:'page',type:'page',value:1}] }],
@@ -16,6 +16,7 @@ function config(input) {
   if (!address) throw new Error('请先在红果模块中填写服务地址');
   var url = new URL(address);
   if (!/^https?:$/.test(url.protocol) || url.username || url.password) throw new Error('服务地址必须是 HTTP 或 HTTPS');
+  if (url.hostname === 'den-hongguo-api.zlh20000909.workers.dev') { url.protocol = 'https:'; url.hostname = 'hongguo.denflow.app'; }
   url.hash = ''; url.search = ''; if (!url.pathname.endsWith('/')) url.pathname += '/';
   return {base:url.href,token:String(p.token || '')};
 }
@@ -26,6 +27,7 @@ async function json(c,path,query) {
   var response = await Widget.http.get(url.href,{headers:auth(c)});
   if (response.status < 200 || response.status >= 300) {
     if (response.status === 401 || response.status === 403) throw new Error('红果服务口令无效，请检查模块配置');
+    if (response.status === 429) throw new Error('上游匿名播放访问已受限，请稍后再试。');
     throw new Error('红果服务请求失败（HTTP '+response.status+'）');
   }
   var data = typeof response.data === 'string' ? JSON.parse(response.data) : response.data;
@@ -60,7 +62,9 @@ async function loadDetail(argument) {
     if(!play || typeof play.path !== 'string') throw new Error('红果服务没有返回播放地址');
     var media=new URL(play.path,c.base),base=new URL(c.base);
     if(media.origin !== base.origin || media.username || media.password) throw new Error('播放地址必须属于配置的红果服务');
-    return {id:link,title:'第 '+match[2]+' 集',videoUrl:media.href,customHeaders:auth(c)};
+    var danmaku=new URL('api/episodes/'+match[2]+'/danmaku',c.base);
+    danmaku.searchParams.set('seriesId',match[1]);
+    return {id:link,title:'第 '+match[2]+' 集',videoUrl:media.href,danmakuUrl:danmaku.href,customHeaders:auth(c)};
   }
   var data=await json(c,'api/series/'+match[1]); var result=series(data,c);
   if(!Array.isArray(data.episodes) || !data.episodes.length) throw new Error('暂无可播放的分集');

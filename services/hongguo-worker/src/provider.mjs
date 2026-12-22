@@ -101,6 +101,64 @@ function parseDanmakuWindow(data) {
   const next = finiteInt(extra.next_query_danmaku_list_time) ?? 0;
   return { items, total, hasMore: Boolean(info.has_more), next, cursor };
 }
+const SIGNATURE_HEADERS = ['x-gorgon', 'x-medusa', 'x-helios', 'x-khronos', 'x-argus', 'x-ladon'];
+
+function parseSeriesDetail(data, expectedId) {
+  const code = data?.code ?? data?.Code ?? 0;
+  if (String(code) !== '' && String(code) !== '0') throw fail('Anonymous upstream access was rejected', 'ANONYMOUS_REJECTED');
+  const v = data?.data?.video_data ?? data?.video_data;
+  if (!v || typeof v !== 'object') throw fail('Series details unavailable');
+  const rawId = typeof v.series_id_str === 'string' && v.series_id_str
+    ? v.series_id_str
+    : (typeof v.series_id === 'string' ? v.series_id : '');
+  const id = identifier(rawId);
+  if (id !== expectedId) throw fail('Series identity mismatch');
+  const title = str(v.series_title || v.series_name).trim();
+  if (!title) throw fail('Series details unavailable');
+  const list = Array.isArray(v.video_list) ? v.video_list : [];
+  if (!list.length || list.length > 10000) throw fail('Series details unavailable');
+  let minNumber = null;
+  for (const row of list) {
+    const num = finiteInt(row?.vid_index);
+    if (num !== null && (minNumber === null || num < minNumber)) minNumber = num;
+  }
+  const shift = minNumber === 0 ? 1 : 0;
+  let shared = '', sharedTitle = list.length > 1;
+  for (let i = 0; i < list.length; i++) {
+    const t = str(list[i]?.title).trim();
+    if (i === 0) shared = t;
+    else if (t !== shared) { sharedTitle = false; break; }
+  }
+  const intro = str(v.series_intro || v.description).trim();
+  const seen = new Set();
+  const episodes = list.map((row, index) => {
+    const epId = identifier(typeof row?.vid === 'string' && row.vid ? row.vid : row?.video_id);
+    if (seen.has(epId)) throw fail('Duplicate episode identifiers');
+    seen.add(epId);
+    const parsedNum = finiteInt(row?.vid_index);
+    const number = parsedNum !== null && parsedNum + shift >= 1 ? parsedNum + shift : index + 1;
+    const rawTitle = str(row?.title).trim();
+    const epTitle = (!rawTitle || rawTitle === intro || (sharedTitle && rawTitle === shared))
+      ? `第 ${number} 集`
+      : rawTitle;
+    return { id: epId, title: epTitle, number };
+  }).sort((a, b) => a.number - b.number);
+  const count = finiteInt(v.episode_cnt) ?? episodes.length;
+  const badge = str(v.episode_right_text).trim() || (count > 0 ? `全 ${count} 集` : '');
+  const tags = Array.isArray(v.series_sub_title_list)
+    ? v.series_sub_title_list.map(t => str(t).trim()).filter(Boolean)
+    : [];
+  return {
+    id,
+    title,
+    cover: cleanUrl(v.series_cover ?? v.cover ?? ''),
+    description: intro,
+    badge,
+    tags,
+    episodes,
+  };
+}
+
 function rangeInfo(response, start, end) {
   const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') ?? '');
   if (response.status !== 206 || !match) throw fail('Upstream does not support byte ranges');
@@ -111,10 +169,106 @@ function rangeInfo(response, start, end) {
   return { total, length: b-a+1 };
 }
 
-export function createProvider({ fetch: fetcher = globalThis.fetch, now = Date.now, timeouts = {}, protocol = defaultProtocol } = {}) {
+export function createProvider({
+  fetch: fetcher = globalThis.fetch,
+  now = Date.now,
+  timeouts = {},
+  protocol = defaultProtocol,
+  signerUrl: defaultSignerUrl = '',
+  signerToken: defaultSignerToken = '',
+} = {}) {
   const headerTimeout = timeouts.headers ?? 20000, idleTimeout = timeouts.idle ?? 20000, preparationTimeout = timeouts.prepare ?? 20000;
   const metadata = new Map(), streams = new Map();
   let guest, registration, registrationWindow = 0, registrationCount = 0;
+  function normalizeOptions(optionsOrSignal) {
+    if (!optionsOrSignal) return {};
+    if (typeof optionsOrSignal.aborted === 'boolean') return { signal: optionsOrSignal };
+    return optionsOrSignal;
+  }
+  async function applyRemoteSigner(request, options, signal) {
+    const rawUrl = String(options?.signerUrl ?? defaultSignerUrl ?? '').trim();
+    if (!rawUrl) return request;
+    const oldHeaders = request?.headers || {};
+    const hasMedusa = Object.keys(oldHeaders).some(k => k.toLowerCase() === 'x-medusa');
+    if (!hasMedusa) return request;
+    let parsed;
+    try { parsed = new URL(rawUrl); } catch { throw fail('Invalid remote signer address', 'SIGNER_UNAVAILABLE'); }
+    if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.host || parsed.username || parsed.password) {
+      throw fail('Invalid remote signer address', 'SIGNER_UNAVAILABLE');
+    }
+    const endpoint = `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}/feature-hash`;
+    const token = String(options?.signerToken ?? defaultSignerToken ?? '').trim();
+    const payload = { url: request.url };
+    if (request.body && request.body.length > 0) {
+      payload.body_hex = Buffer.from(request.body).toString('hex');
+    }
+    const headers = {
+      'Content-Type': 'application/json',
+      'Accept-Encoding': 'identity',
+      ...(token ? { 'X-Signer-Token': token } : {}),
+    };
+    const deadline = new AbortController();
+    let timer, onAbort;
+    const fetchSignal = linkedSignal(signal, deadline.signal);
+    let response;
+    try {
+      const pending = Promise.resolve(fetcher(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+        signal: fetchSignal,
+        redirect: 'manual',
+      }));
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const err = fail('Remote signer timed out', 'SIGNER_UNAVAILABLE');
+          deadline.abort(err);
+          reject(err);
+        }, headerTimeout);
+      });
+      const abort = new Promise((_, reject) => {
+        if (signal?.aborted) reject(signal.reason);
+        else if (signal) {
+          onAbort = () => reject(signal.reason);
+          signal.addEventListener('abort', onAbort, { once: true });
+        }
+      });
+      response = await Promise.race([pending, timeout, abort]);
+    } catch (error) {
+      checkAbort(signal);
+      throw fail('Remote signer is unavailable', 'SIGNER_UNAVAILABLE');
+    } finally {
+      clearTimeout(timer);
+      if (onAbort && signal) signal.removeEventListener('abort', onAbort);
+    }
+    if (response.status !== 200) {
+      await response.body?.cancel().catch(() => {});
+      throw fail('Remote signer rejected signature request', 'SIGNER_UNAVAILABLE');
+    }
+    let signedJson;
+    try {
+      const bytes = await readBounded(response, 256 * 1024, fetchSignal, idleTimeout);
+      signedJson = JSON.parse(bytes.toString('utf8'));
+    } catch (error) {
+      checkAbort(signal);
+      throw fail('Invalid remote signer response', 'SIGNER_UNAVAILABLE');
+    }
+    const got = {};
+    if (signedJson?.headers && typeof signedJson.headers === 'object') {
+      for (const [k, v] of Object.entries(signedJson.headers)) {
+        if (typeof v === 'string' && v && !/[\r\n]/.test(v)) got[k.toLowerCase()] = v;
+      }
+    }
+    if (!got['x-medusa']) throw fail('Remote signer returned no x-medusa', 'SIGNER_UNAVAILABLE');
+    const merged = {};
+    for (const [k, v] of Object.entries(oldHeaders)) {
+      if (!SIGNATURE_HEADERS.includes(k.toLowerCase())) merged[k] = v;
+    }
+    for (const h of SIGNATURE_HEADERS) {
+      if (got[h]) merged[h] = got[h];
+    }
+    return { ...request, headers: merged };
+  }
   function cached(map, key, limit) {
     const time = now(); for (const [id, entry] of map) if (entry.expires <= time) map.delete(id);
     const value = map.get(key); if (value) { map.delete(key); map.set(key, value); return value.value; }
@@ -215,20 +369,22 @@ export function createProvider({ fetch: fetcher = globalThis.fetch, now = Date.n
     }
     return waitFor(registration,signal);
   }
-  async function appJSON(build, signal, alternate) {
-    const bounded=linkedSignal(signal,AbortSignal.timeout(preparationTimeout));
+  async function appJSON(build, optionsOrSignal, alternate) {
+    const opts = normalizeOptions(optionsOrSignal);
+    const bounded=linkedSignal(opts.signal,AbortSignal.timeout(preparationTimeout));
     for(let attempt=0;attempt<2;attempt++) {
       const identity=await registered(bounded);
       const routes=alternate?[build,alternate]:[build];
       for(let route=0;route<routes.length;route++) {
         let data;
         try {
-          const request=routes[route](identity);
+          const built=routes[route](identity);
+          const request=await applyRemoteSigner(built,opts,bounded);
           const response=await upstream(request.url,{...request,signal:bounded});
           data=await responseJSON(response,bounded);
         } catch(error) {
           // Try one protocol route with the same device before a bounded refresh.
-          // Explicit denials, timeouts and rate limits never rotate identities.
+          // Explicit denials, signer failures, timeouts and rate limits never rotate identities.
           if(error.code==='UPSTREAM_EMPTY_RESPONSE') {
             if(route+1<routes.length)continue;
             if(attempt===0) { if(guest===identity)guest=null; break; }
@@ -241,8 +397,10 @@ export function createProvider({ fetch: fetcher = globalThis.fetch, now = Date.n
     }
     throw fail('Anonymous playback is unavailable','ANONYMOUS_LIMITED');
   }
-  async function resolve(id, signal) {
-    const data=await appJSON(identity=>protocol.signedVideoModel(identity,{itemId:id,now:now()}),signal,
+  async function resolve(id, optionsOrSignal) {
+    const opts = normalizeOptions(optionsOrSignal);
+    const signal = opts.signal;
+    const data=await appJSON(identity=>protocol.signedVideoModel(identity,{itemId:id,now:now()}),opts,
       identity=>protocol.signedVideoModel(identity,{itemId:id,now:now(),batch:true}));
     const bucket=data.data?.video_model_data && typeof data.data.video_model_data==='object'
       ? data.data.video_model_data
@@ -291,7 +449,7 @@ export function createProvider({ fetch: fetcher = globalThis.fetch, now = Date.n
     async search(keyword,page=1,options={}) {
       pageNumber(page); keyword=String(keyword??'').trim(); if(!keyword || [...keyword].length>80)throw fail('Invalid search query','INVALID_QUERY');
       const key='search:'+page+':'+keyword; const previous=cached(metadata,key,24); if(previous)return previous;
-      const data=await appJSON(identity=>protocol.signedSearch(identity,{keyword,count:20,offset:(page-1)*20,now:now()}),options.signal);
+      const data=await appJSON(identity=>protocol.signedSearch(identity,{keyword,count:20,offset:(page-1)*20,now:now()}),options);
       const tabs=data.search_tabs ?? data.data?.search_tabs;
       if(!Array.isArray(tabs))throw fail('Search content format changed');
       const tab=tabs.find(value=>Number(value.tab_type)===11);if(!tab || !Array.isArray(tab.data))throw fail('Short-play search is unavailable');
@@ -316,6 +474,10 @@ export function createProvider({ fetch: fetcher = globalThis.fetch, now = Date.n
     },
     async detail(id,options={}) {
       identifier(id); const key='detail:'+id; const previous=cached(metadata,key,24); if(previous)return previous;
+      if (typeof protocol.signedSeriesDetail === 'function') {
+        const data = await appJSON(identity => protocol.signedSeriesDetail(identity, { seriesId: id, now: now() }), options);
+        return store(metadata, key, parseSeriesDetail(data, id), 120000);
+      }
       const data=await router(SITE+'/detail?series_id='+id,options); const series=data?.loaderData?.detail_page?.seriesDetail;
       if(!series || !Array.isArray(series.vid_list) || !series.vid_list.length || series.vid_list.length>10000)throw fail('Series details unavailable');
       const ids=series.vid_list.map(identifier); if(new Set(ids).size!==ids.length)throw fail('Duplicate episode identifiers');
@@ -342,7 +504,7 @@ export function createProvider({ fetch: fetcher = globalThis.fetch, now = Date.n
           identity => protocol.signedDanmaku(identity, {
             seriesId: sid, episodeId, startMs, durationMs: effectiveDuration, cursor, now: now(),
           }),
-          options.signal
+          options
         );
         const parsed = parseDanmakuWindow(data);
         if (parsed.total > total) total = parsed.total;
@@ -365,7 +527,7 @@ export function createProvider({ fetch: fetcher = globalThis.fetch, now = Date.n
     },
     async stream(id,fresh=false,options={}) {
       identifier(id); checkAbort(options.signal); if(fresh)streams.delete(id);
-      let prepared=cached(streams,id,2); if(!prepared)prepared=store(streams,id,await resolve(id,linkedSignal(options.signal,AbortSignal.timeout(preparationTimeout))),90000);
+      let prepared=cached(streams,id,2); if(!prepared)prepared=store(streams,id,await resolve(id,{...options,signal:linkedSignal(options.signal,AbortSignal.timeout(preparationTimeout))}),90000);
       const controller=new AbortController(); let disposed=false;
       const signal=linkedSignal(options.signal,controller.signal);
       function valid(start,end) {

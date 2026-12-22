@@ -5,9 +5,9 @@
     {
       "id": "den.hongguotv",
       "title": "红果短剧",
-      "description": "连接自部署 HongguoTV 服务，浏览、搜索和按集播放。",
+      "description": "连接 HongguoTV 服务（默认使用 Den 的 Cloudflare 测试接口，也可改为自部署地址），浏览、搜索和按集播放。",
       "author": "Den",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "url": "https://raw.githubusercontent.com/huanhq99/Den-Widgets/main/hongguo.js"
     },
     {

@@ -1,4 +1,5 @@
 import {createCipheriv} from 'node:crypto';
+import {gunzipSync} from 'node:zlib';
 import {strict as assert} from 'node:assert';
 import test from 'node:test';
 import {createProvider} from '../src/provider.mjs';
@@ -44,8 +45,9 @@ const fetcher=async(input,init={})=>{const url=new URL(input);calls.push(url.pat
  if(url.pathname==='/service/2/device_register/'){registrationCalls++;return Response.json({device_id_str:'1234567890123456789',install_id_str:'2234567890123456789'},{headers:{'set-cookie':'ttreq=fixture; Path=/; HttpOnly'}});}
  if(url.pathname==='/reading/bookapi/search/tab/v')return Response.json({code:0,search_tabs:[{tab_type:11,has_more:false,data:[{video_data:[{series_id:'123',video_detail:{series_title:'Fixture'}}]}]}]});
  if(url.pathname==='/category'||url.pathname.startsWith('/search/'))return new Response('<script>_ROUTER_DATA='+JSON.stringify({loaderData:{category_page:{recommendList:[{series_id:'123',series_name:'Fixture'}]},search_page:{searchList:[{series_id:'123',series_name:'Fixture'}]}}})+';</script>');
- if(url.pathname==='/detail')return new Response('_ROUTER_DATA='+JSON.stringify({loaderData:{detail_page:{seriesDetail:{series_id:'123',series_name:'Fixture',vid_list:['456','457']}}}}));
- if(url.pathname==='/reading/bookapi/video_tab/multi_video_model/v1/'){playerCalls++;assert.equal(init.method,'GET');assert(!new Headers(init.headers).has('authorization'));assert(!new Headers(init.headers).has('cookie'));assert(new Headers(init.headers).has('x-medusa'));const id=url.searchParams.get('video_id');return Response.json({code:0,data:{video_model_data:{[id]:{video_model:id==='456'?{video_list:{high:{main_url:'https://v.test.douyinvod.com/file.mp4',video_meta:{vheight:1080},encrypt_info:{spade_a:spadeA}}}}:null}}}});}
+ if(url.pathname==='/novel/player/video_detail/v1/'){assert.equal(init.method,'POST');const reqBody=JSON.parse(Buffer.from(init.body).toString('utf8'));return Response.json({code:0,data:{video_data:{series_id_str:reqBody.series_id,series_title:'Fixture',series_intro:'Synopsis',episode_cnt:2,video_list:[{vid:'456',vid_index:0,title:'Synopsis'},{vid:'457',vid_index:1,title:'Synopsis'}]}}});}
+ if(url.pathname==='/novel/player/multi_video_model/player/v1'){playerCalls++;assert.equal(init.method,'POST');assert(!new Headers(init.headers).has('authorization'));assert(new Headers(init.headers).has('x-medusa'));assert.equal(new Headers(init.headers).get('content-encoding'),'gzip');const reqJson=JSON.parse(gunzipSync(Buffer.from(init.body)).toString('utf8'));const id=reqJson.mixed_video_id_map['1004'][0];return Response.json({code:0,data:{'1004':{[id]:{video_model:id==='456'?{video_list:{high:{main_url:'https://v.test.douyinvod.com/file.mp4',video_meta:{vheight:1080},encrypt_info:{spade_a:spadeA}}}}:null}}}});}
+ if(url.pathname==='/reading/bookapi/video_tab/multi_video_model/v1/'){playerCalls++;assert.equal(init.method,'GET');assert(!new Headers(init.headers).has('authorization'));assert(new Headers(init.headers).has('x-medusa'));const id=url.searchParams.get('video_id');return Response.json({code:0,data:{video_model_data:{[id]:{video_model:id==='456'?{video_list:{high:{main_url:'https://v.test.douyinvod.com/file.mp4',video_meta:{vheight:1080},encrypt_info:{spade_a:spadeA}}}}:null}}}});}
  if(url.pathname==='/fallback')return Response.json({video_info:{data:{video_list:{high:{main_url:'https://v.test.douyinvod.com/file.mp4',height:1080,spade_a:spadeA}}}}});
  if(url.pathname==='/file.mp4'){mediaCalls++; if(stall==='headers')return new Promise(()=>{});const range=/bytes=(\d+)-(\d+)/.exec(new Headers(init.headers).get('range'));const start=+range[1],end=Math.min(+range[2],media.length-1);let at=start,index=0;
  const body=new ReadableStream({pull(c){if(stall==='body')return new Promise(()=>{});if(init.signal?.aborted){c.error(init.signal.reason);return;}if(at>end){c.close();return;}const n=[1,7,13,129,65,257][index++%6];const stop=Math.min(at+n,end+1);c.enqueue(media.subarray(at,stop));at=stop;},cancel(){cancelled++;}},{highWaterMark:0});
@@ -214,4 +216,95 @@ test('danmaku stops on non-advancing cursor, page limit and non-zero code',async
   return Response.json({code:103001,data:{}});
  }});
  await assert.rejects(()=>rejected.danmaku('456',{seriesId:'123'}),e=>e.code==='ANONYMOUS_REJECTED');
+});
+
+test('native video_detail shifts 0-based episodes, normalizes synopsis titles and preserves exact 19-digit IDs',async()=>{
+ const sid='7697459724635098174';
+ const p=createProvider({fetch:async(input,init={})=>{
+  const url=new URL(input);
+  if(url.pathname.includes('device_register'))return Response.json({device_id_str:'7123456789012345678',install_id_str:'7223456789012345678'},{headers:{'set-cookie':'ttreq=guest; Path=/; HttpOnly'}});
+  if(url.pathname==='/novel/player/video_detail/v1/'){
+   const body=JSON.parse(Buffer.from(init.body).toString('utf8'));
+   assert.equal(body.series_id,sid);
+   return Response.json({code:0,data:{video_data:{
+    series_id_str:sid,
+    series_title:'全球终考第一季',
+    series_intro:'长篇简介文案',
+    series_cover:'https://p3-reading-sign.fqnovelpic.com/cover.jpg',
+    episode_cnt:3,
+    series_sub_title_list:['悬疑','无限流'],
+    video_list:[
+     {vid:'7697465811157404697',vid_index:1,title:'长篇简介文案'},
+     {vid:'7697465535398677529',vid_index:0,title:'长篇简介文案'},
+     {vid:'7697465999999999999',vid_index:2,title:'大结局彩蛋'},
+    ],
+   }}});
+  }
+  throw new Error('Unexpected '+url.pathname);
+ }});
+ const detail=await p.detail(sid);
+ assert.equal(detail.id,sid);
+ assert.equal(detail.title,'全球终考第一季');
+ assert.equal(detail.badge,'全 3 集');
+ assert.deepEqual(detail.tags,['悬疑','无限流']);
+ assert.deepEqual(detail.episodes,[
+  {id:'7697465535398677529',title:'第 1 集',number:1},
+  {id:'7697465811157404697',title:'第 2 集',number:2},
+  {id:'7697465999999999999',title:'大结局彩蛋',number:3},
+ ]);
+});
+
+test('optional remote openhongguo-signer replaces signature headers and fails fast without rotating devices',async()=>{
+ let registrations=0,signerCalls=0,upstreamHeaders=null,signerPayload=null,signerReqHeaders=null;
+ const p=createProvider({fetch:async(input,init={})=>{
+  const url=new URL(input);
+  if(url.pathname.includes('device_register')){
+   registrations++;
+   return Response.json({device_id_str:'7123456789012345678',install_id_str:'7223456789012345678'},{headers:{'set-cookie':'ttreq=guest; Path=/; HttpOnly'}});
+  }
+  if(url.origin==='https://signer.example.com' && url.pathname==='/feature-hash'){
+   signerCalls++;
+   signerReqHeaders=new Headers(init.headers);
+   signerPayload=JSON.parse(String(init.body));
+   return Response.json({headers:{
+    'X-Medusa':'remote-medusa-sig',
+    'X-Gorgon':'remote-gorgon-sig',
+    'X-Helios':'remote-helios-sig',
+    'X-Khronos':'1763460000',
+   }});
+  }
+  if(url.pathname==='/novel/player/video_detail/v1/'){
+   upstreamHeaders=new Headers(init.headers);
+   return Response.json({code:0,data:{video_data:{series_id_str:'12345',series_title:'Signed',video_list:[{vid:'67890',vid_index:1,title:''}]}}});
+  }
+  throw new Error('Unexpected '+url.href);
+ }});
+ const det=await p.detail('12345',{signerUrl:'https://signer.example.com/',signerToken:'top-secret'});
+ assert.equal(det.title,'Signed');
+ assert.equal(signerCalls,1);
+ assert.equal(signerReqHeaders.get('x-signer-token'),'top-secret');
+ assert.equal(signerReqHeaders.get('accept-encoding'),'identity');
+ assert.ok(signerPayload.url.includes('/novel/player/video_detail/v1/?'));
+ assert.ok(typeof signerPayload.body_hex==='string' && signerPayload.body_hex.length>20);
+ assert.equal(upstreamHeaders.get('x-medusa'),'remote-medusa-sig');
+ assert.equal(upstreamHeaders.get('x-gorgon'),'remote-gorgon-sig');
+ assert.equal(upstreamHeaders.get('x-helios'),'remote-helios-sig');
+ assert.equal(upstreamHeaders.get('x-khronos'),'1763460000');
+
+ // Signer failure must throw SIGNER_UNAVAILABLE without rotating device or leaking URL/token
+ const broken=createProvider({fetch:async input=>{
+  const url=new URL(input);
+  if(url.pathname.includes('device_register')){
+   registrations++;
+   return Response.json({device_id_str:'7123456789012345678',install_id_str:'7223456789012345678'});
+  }
+  return new Response(JSON.stringify({error:'emulator down'}),{status:503});
+ }});
+ const beforeReg=registrations;
+ await assert.rejects(()=>broken.search('test',1,{signerUrl:'https://signer.example.com',signerToken:'top-secret'}),err=>{
+  assert.equal(err.code,'SIGNER_UNAVAILABLE');
+  assert.ok(!err.message.includes('top-secret'));
+  return true;
+ });
+ assert.equal(registrations,beforeReg+1);
 });

@@ -2,9 +2,9 @@
 
 把红果接口和可导入的 JS 一起部署到自己的 Cloudflare Workers。部署后，Den 直接访问你的 Worker，接口不回连 NAS，也不需要电脑一直开机。电脑仅用于下面的安装和部署命令。
 
-**当前为测试版。** 2026-11-12 修正上游单集请求参数与签名后，生产 Worker 在本地真实 workerd 中，同一匿名会话的第 1、2 集均完成整文件传输（约 9.4 MB／8.5 MB）。原生 AVQueuePlayer 通过 Worker 解码两集，首集跳到片尾后自动接播第二集并继续出画。没有重新注册设备绕过换集，也没有使用登录账号。
+**当前为测试版（v0.2.1）。** 2026-12-22 修复上游 12 月中旬起对匿名播放模型返回 `HTTP 200` 空响应的问题（设备风险标志改为全零，参考 `beilunyang/openhongguo` PR #30），并绑定自定义域名 `https://hongguo.denflow.app`；模块 0.2.1 会把旧 `den-hongguo-api.zlh20000909.workers.dev` 服务地址自动改写为新域名，旧安装可直接点「更新模块」。2026-12-15 同步 `beilunyang/openhongguo v0.4.1`（Apache-2.0）真机 `v04.10.03` 签名（修复 2026-11-23 起服务端拦截 `x-medusa` 模拟器状态值 `377` 返回空响应的问题，改为真机状态值 `369` 与真机硬件环境块）、切换详情接口至原生 `POST /novel/player/video_detail/v1/`（避开网页 `/detail` JS 挑战无路由数据问题），并支持可选 `SIGNER_URL` / `SIGNER_TOKEN` 对接 `openhongguo-signer` 签名服务。
 
-这个结果修复了此前“第二集空响应”的已测场景，**不等于已验收所有剧集或全天长播**。线上 Cloudflare 0.1.1 已验证两集整文件传输、第一集完整实时播放与自动接入第二集超过 3 秒；未让第二集从头到尾实时播放。旧的自建部署需要更新后才包含修复。
+这个结果修复了 11-23 风控后的取流空响应与详情 502 问题，**不等于已验收所有剧集或全天长播**。旧的自建部署需要更新后才包含修复。
 
 这是保留 [N3urda/hongguoTV](https://github.com/N3urda/hongguoTV) **API v1** 格式的独立 Workers 适配服务，已更新底层匿名注册与签名请求。不是将原 Node 服务直接复制进 CF 编辑器。
 
@@ -35,7 +35,7 @@ npm ci
 npm test
 ```
 
-本地 0.1.1 应看到全部 **32 项测试通过**；拉取更新后可核对 `package.json` 的版本为 0.1.1。这些测试验证接口、协议和传输逻辑，使用合成数据，不是对所有公网内容的播放保证。
+本地 0.2.1 应看到全部 **41 项测试通过**；拉取更新后可核对 `package.json` 的版本为 0.2.1。这些测试验证接口、协议和传输逻辑，使用合成数据与黄金签名向量，不是对所有公网内容的播放保证。
 
 从 GitHub 下载 ZIP 也可以：解压后进入其中的 `services/hongguo-worker` 文件夹，再执行 `npm ci` 和 `npm test`。**要进入这个子目录，不能在仓库首页目录直接部署。** 当前目录应同时看得到 `package.json`、`package-lock.json`、`wrangler.jsonc` 和 `src`。
 
@@ -63,6 +63,8 @@ Wrangler 登录是 Cloudflare 账号授权；后面要设置的 `BRIDGE_TOKEN` �
 ```
 
 名称使用小写英文字母、数字和连字符。保留其余配置，特别是 `main`、`nodejs_compat` 和兼容日期。本项目固定 Wrangler 4.156.0、兼容日期 2026-10-30，使用这组配置完成了真实运行验证。
+
+> 注意：当前 `wrangler.jsonc` 预留了 `hongguo.denflow.app` 自定义域名路由（`routes`）。部署到你自己的 Cloudflare 账号前，请先把该 `routes` 改成你自己的域名，或整项删除；否则自定义域名绑定会失败。国内部分网络直连 `workers.dev` 会被重置，建议给自己的 Worker 绑定可访问的自定义域名。
 
 然后执行：
 
@@ -101,6 +103,18 @@ npx wrangler secret list
 列表应包含 `BRIDGE_TOKEN`，不会显示口令原文。忘记口令时重新执行 `secret put` 设置一个新的，并同步修改 Den 模块参数。
 
 不要把自己的口令写入 `wrangler.jsonc`、JS、公开清单或 GitHub。也不要将 Cloudflare 登录凭据当成这个接口口令。
+
+### 可选：配置远程签名服务（`openhongguo-signer`）
+
+默认情况下，Worker 直接使用内置的 `v04.10.03` 纯 JS 真机签名（`signer: "builtin-v04.10.03"`），**不需要额外部署任何容器**。若日后红果 App 升级底层 `libmetasec_ml.so` 算法导致内置签名失效，可自行在服务器上部署 Docker 镜像 `beilunyang/openhongguo-signer:v0.4.1`（或更新版本），再为 Worker 配置可选 Secret：
+
+```sh
+npx wrangler secret put SIGNER_URL
+# 若签名服务设置了 SIGNER_TOKEN，同步执行：
+npx wrangler secret put SIGNER_TOKEN
+```
+
+设置 `SIGNER_URL` 后，Worker 会将需要 `x-medusa` 的请求交由 `POST <SIGNER_URL>/feature-hash` 签名；`/health` 仅显示 `signer: "remote"`，不会回显签名服务地址或凭据。签名服务不可达时直接返回 502（`SIGNER_UNAVAILABLE`），不会盲目轮换匿名设备。
 
 ## 6. 检查部署是否成功
 
@@ -173,6 +187,8 @@ Git 拉取有冲突时，先保留并处理自己修改过的 Worker `name`，�
 2026-11-10：30项自动测试、真实workerd14项传输检查通过；真实Cloudflare返回推荐24项、详情102集、搜索2项，播放准备、HEAD和首MiB Range通过；原生FFmpeg解码出1080×1920 HEVC首帧。最终线上配置6项和Mac Foundation URLSession默认UA3项通过。这些是单次测试记录，不是固定响应速度或全站可用承诺。
 
 2026-11-12（本地 0.1.1）：32 项协议／接口检查通过；真实 workerd 首页 24 项、详情 63 集，同会话两集完整传输通过。AVQueuePlayer 通过 Worker 获得两集时长 112.4／171.8 秒，两集都解码出画，本地首集跳到片尾后自动进入第二集并播放超过 3 秒。线上更新后两集整文件 SHA-256 与本地完全一致，第一集完整播放后自然接入第二集超过 3 秒；两项传输均无丢字节。
+
+2026-12-15（本地 0.2.0）：40 项自动测试（含 `libmetasec_ml.so v04.10.03` 全部 `f13_v5` / `headers_v5` / `medusa_v5` 黄金向量、真机状态码 `369`、原生 `video_detail` 分集解析与远程 `openhongguo-signer` 协议测试）全部通过；实网回环验证首页 24 项、搜索、原生 `video_detail` 79 集详情、弹幕（1529 条总计 / 首窗 61 条）与同匿名会话连续第 1、2 集（1080×1920 HEVC）Range 206 流式解密均通过。
 
 **未验收：** 第二集完整实时长播、更多连续集数、暂停后长期重连、所有媒体封装，以及完整 Den App 内导入和播放。首次线上跳到片尾的 80 秒检查未完成接播，原失败已保留；相同参数重测成功。尚未验收长暂停、反复 seek 或所有网络条件。Android客户端或其他ForwardWidget宿主也没有验证。
 

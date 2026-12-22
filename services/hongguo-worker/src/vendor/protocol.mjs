@@ -130,10 +130,13 @@ function helios(khronos, random) {
 function branchOf(url, body, khronos) { const bodyMd5 = body ? crypto.createHash('md5').update(body).digest() : Buffer.alloc(16); const q = sm3(url.split('?')[1]); const iv = getIv(getIv(getIv(0x20230928, q), bodyMd5), le32(khronos)); const low = iv & 15; return low - (((low * 171) >> 9) * 3); }
 
 import {playerSignature} from './player-signature.mjs';
-import {signPlaybackV5} from './playback-v5.mjs';
+import {signPlaybackV5, signRequestV5, v5Vectors} from './playback-v5.mjs';
 
+export {v5Vectors};
 export const APP_VERSION = '7.3.9.32';
 export const VERSION_CODE = '73932';
+export const PLAYBACK_VERSION = '7.4.3.32';
+export const PLAYBACK_VERSION_CODE = '74332';
 export const API_ORIGIN = 'https://api5-normal-sinfonlinea.fqnovel.com';
 export const REGISTER_ORIGIN = 'https://log5-applog-lq.fqnovel.com';
 const DEFAULT_DEVICE = Object.freeze({brand:'Xiaomi',model:'23127PN0CC',osVersion:'14',osAPI:34,build:'UKQ1.230804.001',resolution:'1200*2670',dpi:460,channel:'xiaomi_8662_64',pad:false});
@@ -205,7 +208,7 @@ function drawEntropy(time) {
     const b=crypto.randomBytes(16);
     return {envLaunch:100+Number(b.readBigUInt64LE(0)%21n),envPID:10001+b.readUInt16LE(8)%2000,nowSecs:Math.floor(time/1000),messageRandom:b.readUInt32LE(0),random:b.readUInt32LE(4),packedRandom:b.readUInt32LE(8),gorgonRandom:b.readUInt16LE(12),heliosRandom:b.readUInt32LE(12)};
 }
-export function signRequest(path, pairs, {now = Date.now(),deviceId,versionName = APP_VERSION,body = null,entropy} = {}) {
+function signLegacyV3Request(path, pairs, {now = Date.now(),deviceId,versionName = APP_VERSION,body = null,entropy} = {}) {
     const time=nowMillis(now), e=entropy || drawEntropy(time);
     let ticket=time,khronos,query,rawURL;
     for (let offset=0; offset<32; offset++) {
@@ -218,6 +221,11 @@ export function signRequest(path, pairs, {now = Date.now(),deviceId,versionName 
     const headers={Accept:'application/json; charset=utf-8,application/x-protobuf','x-xs-from-web':'0','x-ss-req-ticket':String(ticket),'x-tt-request-tag':'t=0;n=0','sdk-version':'2','passport-sdk-version':'50561','x-vc-bdturing-sdk-version':'3.7.2.cn','x-khronos':String(khronos),'x-ladon':be32(khronos).toString('base64'),'x-argus':le32(khronos).toString('base64'),'x-gorgon':xGorgon(query,body,khronos,e.gorgonRandom),'x-helios':helios(khronos,e.heliosRandom),'x-medusa':buildMedusa(rawURL,body,khronos,deviceId,versionName,{...e,nowSecs:e.nowSecs||khronos}),'x-tt-dt':''};
     if (body!==null) { headers['Content-Type']='application/json; charset=UTF-8'; headers['x-ss-stub']=md5(body); }
     return {query,headers};
+}
+export function signRequest(_path, pairs, {now = Date.now(),deviceId = '',body = null,entropy} = {}) {
+    const time=nowMillis(now);
+    const signed=signRequestV5({pairs,now:time,deviceId,body,entropy,sm3});
+    return {query:signed.query,headers:signed.headers};
 }
 function signedDeviceRequest(device,path,pairs,options) {
     const p=checkedProfile(device), body=options.body??null;
@@ -267,83 +275,118 @@ export function signedDanmaku(device,{seriesId='',episodeId,startMs=0,durationMs
     }), 'utf8');
     return signedDeviceRequest(device, `/novel/commentapi/comment/list/${episodeId}/v1/`, devicePairs(device), { now, entropy, body });
 }
+export function signedSeriesDetail(device,{seriesId,now=Date.now(),entropy}={}) {
+    if (typeof seriesId!=='string'||!/^\d{1,30}$/.test(seriesId)) throw new TypeError('Series ID required');
+    const body = Buffer.from(JSON.stringify({
+        series_id: seriesId,
+        biz_param: {
+            caller_scene: 'single_col',
+            detail_page_version: 0,
+            from_video_id: '',
+            need_all_video_definition: false,
+            need_mp4_align: false,
+            source: 4,
+            video_id_type: 1,
+        },
+    }), 'utf8');
+    return signedDeviceRequest(device, '/novel/player/video_detail/v1/', devicePairs(device), { now, entropy, body });
+}
+function playbackV5Pairs(device) {
+    const p = checkedProfile(device), d = p.device;
+    if (!/^[1-9]\d{0,24}$/.test(p.deviceId||'') || !/^[1-9]\d{0,24}$/.test(p.installId||'')) throw new Error('Registered anonymous device required');
+    const kind = d.pad ? 'pad' : 'phone', pad = d.pad ? '1' : '0';
+    return [
+        ['device_platform','android'],['os','android'],['ssmix','a'],['_rticket',''],
+        ['cdid',p.cdid],['channel',d.channel],['aid','8662'],['app_name','novelread'],
+        ['version_code',PLAYBACK_VERSION_CODE],['version_name',PLAYBACK_VERSION],
+        ['manifest_version_code',PLAYBACK_VERSION_CODE],['update_version_code',PLAYBACK_VERSION_CODE],
+        ['resolution',d.resolution],['dpi',String(d.dpi)],['device_type',d.model],['device_brand',d.brand],
+        ['language','zh'],['os_api',String(d.osAPI)],['os_version',d.osVersion],['ac','wifi'],
+        ['host_abi','arm64-v8a'],['dragon_device_type',kind],['pv_player',PLAYBACK_VERSION_CODE],
+        ['compliance_status','0'],['need_personal_recommend','1'],['player_so_load','1'],
+        ['is_android_pad_screen',pad],['iid',p.installId],['device_id',p.deviceId],
+    ];
+}
 export function signedVideoModel(device,{itemId,now=Date.now(),entropy,batch=false}={}) {
     if (typeof itemId!=='string'||!/^\d{1,30}$/.test(itemId)) throw new TypeError('Video ID required');
-    const p = checkedProfile(device), time = nowMillis(now);
-    const common = {
-        aid: '8662',
-        app_name: 'novelread',
-        version_code: '74332',
-        version_name: '7.4.3.32',
-        channel: 'vivo_8662_64',
-        device_platform: 'android',
-        device_type: 'PGT-AN10',
-        os_version: '12',
-        update_version_code: '74332',
-        iid: p.installId,
-        cdid: p.cdid,
-        device_id: p.deviceId,
-    };
+    const p = checkedProfile(device), d = p.device, time = nowMillis(now);
     if (!batch) {
-        const base = 'https://api5-normal-sinfonlineb.fqnovel.com/reading/bookapi/video_tab/multi_video_model/v1/';
-        const signed = signPlaybackV5({
-            base,
-            values: {
-                ...common,
-                video_id: itemId,
-                video_id_type: '0',
-                device_level: '1',
-                need_all_video_definition: '1',
-                need_mp4_align: '0',
-                use_os_player: '0',
-                video_platform: '1024',
-                source: '0',
-                from_video_id: '',
+        const base = `${API_ORIGIN}/novel/player/multi_video_model/player/v1`;
+        const payload = JSON.stringify({
+            biz_param: {
+                detail_page_version: 0,
+                device_level: 1,
+                disable_digg_stat: false,
+                disable_video_relate_book: false,
+                need_all_video_definition: true,
+                need_mp4_align: false,
+                use_os_player: false,
+                use_server_dns: false,
+                video_platform: 1024,
             },
-            body: null,
-            now: time,
-            sm3,
+            mixed_video_id_map: { '1004': [itemId] },
+            dr_scene: 'player',
         });
-        return {
-            url: signed.url,
-            method: 'GET',
-            headers: {
-                'User-Agent': 'com.phoenix.read/73932 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3)',
-                Accept: 'application/json',
-                ...signed.headers,
-            },
+        const body = Buffer.from(gzipSync(Buffer.from(payload, 'utf8')));
+        const signed = signPlaybackV5({ base, pairs: playbackV5Pairs(p), body, now: time, entropy, sm3 });
+        const readingRandom = entropy ? (entropy.messageRandom & 0x7fffffff) : (crypto.randomBytes(4).readUInt32LE(0) & 0x7fffffff);
+        const headers = {
+            'User-Agent': userAgent(p, PLAYBACK_VERSION_CODE),
+            Accept: 'application/json; charset=utf-8,application/x-protobuf',
+            'x-xs-from-web': '0',
+            'x-ss-dp': '8662',
+            lc: '101',
+            'x-reading-request': `${signed.ticket}-${readingRandom}`,
+            'Content-Encoding': 'gzip',
+            ...signed.headers,
         };
+        if (p.cookie) {
+            if (typeof p.cookie!=='string'||/[\r\n]/.test(p.cookie)) throw new TypeError('Invalid guest cookie');
+            headers.Cookie = p.cookie;
+        }
+        return { url: signed.url, method: 'POST', body, headers };
     }
-    const base = 'https://api5-normal-sinfonlineb.fqnovel.com/novel/player/multi_video_model/player/v1';
-    const payload = JSON.stringify({
-        biz_param: {
-            detail_page_version: 0,
-            device_level: 1,
-            disable_digg_stat: false,
-            disable_video_relate_book: false,
-            need_all_video_definition: true,
-            need_mp4_align: false,
-            use_os_player: false,
-            use_server_dns: false,
-            video_platform: 1024,
+    const base = 'https://api5-normal-sinfonlineb.fqnovel.com/reading/bookapi/video_tab/multi_video_model/v1/';
+    const signed = signPlaybackV5({
+        base,
+        values: {
+            aid: '8662',
+            app_name: 'novelread',
+            version_code: PLAYBACK_VERSION_CODE,
+            version_name: PLAYBACK_VERSION,
+            channel: d.channel,
+            device_platform: 'android',
+            device_type: d.model,
+            device_brand: d.brand,
+            os_version: d.osVersion,
+            update_version_code: PLAYBACK_VERSION_CODE,
+            iid: p.installId,
+            cdid: p.cdid,
+            device_id: p.deviceId,
+            video_id: itemId,
+            video_id_type: '0',
+            device_level: '1',
+            need_all_video_definition: '1',
+            need_mp4_align: '0',
+            use_os_player: '0',
+            video_platform: '1024',
+            source: '0',
+            from_video_id: '',
         },
-        mixed_video_id_map: { '1004': [itemId] },
-        dr_scene: 'player',
+        body: null,
+        now: time,
+        entropy,
+        sm3,
     });
-    const body = Buffer.from(gzipSync(Buffer.from(payload, 'utf8')));
-    const signed = signPlaybackV5({ base, values: common, body, now: time, sm3 });
     return {
         url: signed.url,
-        method: 'POST',
-        body,
+        method: 'GET',
         headers: {
-            'User-Agent': 'com.phoenix.read/73932 (Linux; U; Android 12; zh_CN_#Hans; PGT-AN10; Build/V417IR;tt-ok/3.12.13.20)',
+            'User-Agent': userAgent(p, PLAYBACK_VERSION_CODE),
             Accept: 'application/json',
-            'Content-Type': 'application/json; charset=utf-8',
-            'Content-Encoding': 'gzip',
             ...signed.headers,
         },
     };
 }
 // Export deterministic primitives for public upstream synthetic-vector verification.
-export const protocolVectors = Object.freeze({xGorgon,helios,keyHash,xmxor,buildMedusa,hashF13});
+export const protocolVectors = Object.freeze({xGorgon,helios,keyHash,xmxor,buildMedusa,hashF13,signLegacyV3Request});
