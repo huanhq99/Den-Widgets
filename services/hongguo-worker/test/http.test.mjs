@@ -23,7 +23,7 @@ test('single/open/suffix ranges and invalid input matrix',()=>{
 });
 test('public JS and collection are importable with no access credential disclosure',async()=>{
  const {worker}=fixture();const script=await (await worker.fetch(new Request(BASE+'/hongguo.js'),{BRIDGE_TOKEN:SECRET})).text();assert.ok(!script.includes(SECRET));assert.ok(!script.includes('__DEN_SERVICE_ORIGIN__'));
- const context=vm.createContext({});vm.runInContext(script,context);assert.equal(context.WidgetMetadata.id,'den.hongguo.cloudflare');assert.equal(context.WidgetMetadata.version,'0.2.1');assert.equal(context.WidgetMetadata.globalParams[0].value,BASE);assert.equal(context.WidgetMetadata.globalParams[1].value,'');
+ const context=vm.createContext({});vm.runInContext(script,context);assert.equal(context.WidgetMetadata.id,'den.hongguo.cloudflare');assert.equal(context.WidgetMetadata.version,'0.2.2');assert.equal(context.WidgetMetadata.globalParams[0].value,BASE);assert.equal(context.WidgetMetadata.globalParams[1].value,'');
  for(const p of ['/manifest.json','/widgets.fwd']){const data=await (await worker.fetch(new Request(BASE+p),{BRIDGE_TOKEN:SECRET})).json();assert.equal(data.widgets[0].url,BASE+'/hongguo.js');assert.ok(!JSON.stringify(data).includes(SECRET))}
 });
 test('installed module migrates legacy workers.dev server address to hongguo.denflow.app',async()=>{
@@ -81,7 +81,7 @@ test('served JS drives API v1 health, browse, search, detail and selected playba
  const rows=await context.loadHome(params);assert.equal(rows[0].id,'hg:9223372036854775807');
  const found=await context.search({...params,keyword:'Synthetic'});assert.equal(found[0].title,'Synthetic');
  const root=await context.loadDetail(rows[0].link);assert.equal(root.episodeItems.length,1);assert.equal(calls.stream.length,0);
- const playable=await context.loadDetail(root.episodeItems[0].link);assert.equal(playable.videoUrl,BASE+'/api/episodes/9223372036854775808/stream');assert.equal(playable.danmakuUrl,BASE+'/api/episodes/9223372036854775808/danmaku?seriesId=9223372036854775807');assert.ok(!playable.danmakuUrl.includes(SECRET));assert.equal(playable.customHeaders.Authorization,'Bearer '+SECRET);assert.equal(calls.stream.length,1);
+ const playable=await context.loadDetail(root.episodeItems[0].link);assert.equal(playable.videoUrl,BASE+'/api/episodes/9223372036854775808/stream');assert.equal(playable.danmakuUrl,BASE+'/api/episodes/9223372036854775808/danmaku?seriesId=9223372036854775807');assert.ok(!playable.danmakuUrl.includes(SECRET));assert.equal(playable.customHeaders.Authorization,'Bearer '+SECRET);assert.equal(calls.stream.length,0);
 });
 
 test('danmaku endpoint enforces bearer auth, validates query params and returns structured items',async()=>{
@@ -112,17 +112,20 @@ test('danmaku endpoint maps upstream error codes cleanly without leaking interna
 });
 
 test('anonymous source quota is explicit rather than a misleading generic server failure',async()=>{
- const worker=createWorker({async stream(){const error=new Error('private-signed-source-url');error.code='ANONYMOUS_LIMITED';throw error}});
+ const limited=()=>{const error=new Error('private-signed-source-url');error.code='ANONYMOUS_LIMITED';throw error};
+ const worker=createWorker({async stream(){limited()},async detail(){limited()}});
  const response=await run(worker,'/api/episodes/123/play?fresh=1');assert.equal(response.status,429);assert.equal(response.headers.get('Retry-After'),'600');const body=await response.json();assert.equal(body.code,'UPSTREAM_ANONYMOUS_LIMITED');assert.ok(!JSON.stringify(body).includes('private-signed'));
  const code=await(await worker.fetch(new Request(BASE+'/hongguo.js'))).text();const context=vm.createContext({URL,URLSearchParams,Widget:{storage:{get(k,f){return f},set(){}},http:{async get(url,options={}){const res=await worker.fetch(new Request(url,{headers:options.headers}),{BRIDGE_TOKEN:SECRET});return {status:res.status,data:await res.json()}}}}});vm.runInContext(code,context);
  const argument=vm.runInContext("Object.assign(new String('hg:1:123'),{__parameters:{serverURL:"+JSON.stringify(BASE)+",token:"+JSON.stringify(SECRET)+"}})",context);
- await assert.rejects(context.loadDetail(argument),/匿名播放访问已受限/);
+ assert.equal((await context.loadDetail(argument)).videoUrl,BASE+'/api/episodes/123/stream');
+ const series=vm.runInContext("Object.assign(new String('hg:1'),{__parameters:{serverURL:"+JSON.stringify(BASE)+",token:"+JSON.stringify(SECRET)+"}})",context);
+ await assert.rejects(context.loadDetail(series),/匿名播放访问已受限/);
 });
 
 test('health reports signer mode without disclosing SIGNER_URL or SIGNER_TOKEN',async()=>{
  const {worker}=fixture();
  const builtinHealth=await(await worker.fetch(new Request(BASE+'/health',{headers:{Authorization:'Bearer '+SECRET}}),{BRIDGE_TOKEN:SECRET})).json();
- assert.equal(builtinHealth.version,'0.2.1');
+ assert.equal(builtinHealth.version,'0.2.2');
  assert.equal(builtinHealth.signer,'builtin-v04.10.03');
  const remoteRes=await worker.fetch(new Request(BASE+'/health',{headers:{Authorization:'Bearer '+SECRET}}),{
   BRIDGE_TOKEN:SECRET,

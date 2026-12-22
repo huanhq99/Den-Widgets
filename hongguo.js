@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Den contributors. MIT license.
 var WidgetMetadata = {
-  id: 'den.hongguotv', title: '红果短剧', version: '1.1.0',
+  id: 'den.hongguotv', title: '红果短剧', version: '1.1.1',
   description: '连接 HongguoTV 服务（默认使用 Den 的 Cloudflare 测试接口，也可改为自部署地址），浏览、搜索和按集播放。', author: 'Den',
   site: 'https://github.com/huanhq99/Den-Widgets', requiredVersion: '0.0.1', configCheckFunction:'checkConnection',
   globalParams: [
@@ -58,9 +58,7 @@ async function loadDetail(argument) {
   var link=String(argument || ''); var match=/^hg:(\d+)(?::(\d+))?$/.exec(link);
   if(!match) throw new Error('无效的红果剧集标识');
   if(match[2]) {
-    var play=await json(c,'api/episodes/'+match[2]+'/play',{fresh:1});
-    if(!play || typeof play.path !== 'string') throw new Error('红果服务没有返回播放地址');
-    var media=new URL(play.path,c.base),base=new URL(c.base);
+    var media=new URL('api/episodes/'+match[2]+'/stream',c.base),base=new URL(c.base);
     if(media.origin !== base.origin || media.username || media.password) throw new Error('播放地址必须属于配置的红果服务');
     var danmaku=new URL('api/episodes/'+match[2]+'/danmaku',c.base);
     danmaku.searchParams.set('seriesId',match[1]);

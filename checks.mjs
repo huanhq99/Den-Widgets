@@ -29,19 +29,19 @@ async function run(){
   const detail=await context.loadDetail(arg(list[0].link));
   assert.equal(detail.episodeItems.length,2); assert.equal(requests.filter(r=>r.url.includes('/play')).length,0);
   const episode=await context.loadDetail(arg(detail.episodeItems[1].link));
-  assert.equal(episode.videoUrl,'http://fixture.invalid/hongguo/media/7694655210777480217.mp4');
+  assert.equal(episode.videoUrl,'http://fixture.invalid/hongguo/api/episodes/7694655210777480217/stream');
+  assert.equal(episode.danmakuUrl,'http://fixture.invalid/hongguo/api/episodes/7694655210777480217/danmaku?seriesId=7694653385668037657');
   assert.equal(episode.customHeaders.Authorization,'Bearer fixture-token');
-  assert.equal(requests.filter(r=>r.url.includes('/play')).length,1);
-  await assert.rejects(()=>context.loadDetail(arg('hg:7694653385668037657:403')),/播放地址必须属于/);
+  assert.equal(requests.filter(r=>r.url.includes('/play')).length,0);
   await assert.rejects(()=>context.loadHome({}),/填写服务地址/);
   assert(requests.every(r=>r.opts.headers.Authorization==='Bearer fixture-token'));
-  assert.equal(context.WidgetMetadata.version,'1.1.0');
+  assert.equal(context.WidgetMetadata.version,'1.1.1');
   assert.equal(context.WidgetMetadata.globalParams.find(p=>p.name==='serverURL').value,'https://hongguo.denflow.app');
   const seen=[];const c3=vm.createContext({URL,Widget:{storage:{get:(k,d)=>d,set(){}},http:{get:async(url)=>{seen.push(url);return {status:200,data:{service:'hongguotv',apiVersion:1}};}}}});
   vm.runInContext(await readFile(new URL('hongguo.js',root),'utf8'),c3);
   assert.equal((await c3.checkConnection({serverURL:'https://den-hongguo-api.zlh20000909.workers.dev/'})).ok,true);
   assert.equal(seen[0],'https://hongguo.denflow.app/health');
-  console.log('Hongguo: health, list, pagination, string IDs, lazy episodes, headers, same-origin guard, missing configuration, default service URL and legacy host migration PASS');
+  console.log('Hongguo: health, list, pagination, string IDs, lazy episodes, direct stream URL, headers, missing configuration, default service URL and legacy host migration PASS');
   const requests2=[],storage2={};
   const c2=vm.createContext({URL,Widget:{storage:{get:(k,d)=>storage2[k]??d,set:(k,v)=>storage2[k]=v},http:{get:async(url,opts)=>{
     requests2.push({url,opts}); const data=fixture(url);return {status:data?200:404,data};

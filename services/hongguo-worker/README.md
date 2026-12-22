@@ -2,7 +2,7 @@
 
 把红果接口和可导入的 JS 一起部署到自己的 Cloudflare Workers。部署后，Den 直接访问你的 Worker，接口不回连 NAS，也不需要电脑一直开机。电脑仅用于下面的安装和部署命令。
 
-**当前为测试版（v0.2.1）。** 2026-12-22 修复上游 12 月中旬起对匿名播放模型返回 `HTTP 200` 空响应的问题（设备风险标志改为全零，参考 `beilunyang/openhongguo` PR #30），并绑定自定义域名 `https://hongguo.denflow.app`；模块 0.2.1 会把旧 `den-hongguo-api.zlh20000909.workers.dev` 服务地址自动改写为新域名，旧安装可直接点「更新模块」。2026-12-15 同步 `beilunyang/openhongguo v0.4.1`（Apache-2.0）真机 `v04.10.03` 签名（修复 2026-11-23 起服务端拦截 `x-medusa` 模拟器状态值 `377` 返回空响应的问题，改为真机状态值 `369` 与真机硬件环境块）、切换详情接口至原生 `POST /novel/player/video_detail/v1/`（避开网页 `/detail` JS 挑战无路由数据问题），并支持可选 `SIGNER_URL` / `SIGNER_TOKEN` 对接 `openhongguo-signer` 签名服务。
+**当前为测试版（v0.2.2）。** 2026-12-22 v0.2.2 为选集模块移除多余的 `/play?fresh=1` 预检，把已解析播放会话的内存缓存延长到 5 分钟、最多保留 4 集并提高单节点并发上限，配合 Den 客户端预取下一集；模块 0.2.2 会直接把 `/stream` 作为播放地址。v0.2.1 修复上游 12 月中旬起对匿名播放模型返回 `HTTP 200` 空响应的问题（设备风险标志改为全零，参考 `beilunyang/openhongguo` PR #30），并绑定自定义域名 `https://hongguo.denflow.app`；模块 0.2.1 会把旧 `den-hongguo-api.zlh20000909.workers.dev` 服务地址自动改写为新域名，旧安装可直接点「更新模块」。2026-12-15 同步 `beilunyang/openhongguo v0.4.1`（Apache-2.0）真机 `v04.10.03` 签名（修复 2026-11-23 起服务端拦截 `x-medusa` 模拟器状态值 `377` 返回空响应的问题，改为真机状态值 `369` 与真机硬件环境块）、切换详情接口至原生 `POST /novel/player/video_detail/v1/`（避开网页 `/detail` JS 挑战无路由数据问题），并支持可选 `SIGNER_URL` / `SIGNER_TOKEN` 对接 `openhongguo-signer` 签名服务。
 
 这个结果修复了 11-23 风控后的取流空响应与详情 502 问题，**不等于已验收所有剧集或全天长播**。旧的自建部署需要更新后才包含修复。
 
@@ -35,7 +35,7 @@ npm ci
 npm test
 ```
 
-本地 0.2.1 应看到全部 **41 项测试通过**；拉取更新后可核对 `package.json` 的版本为 0.2.1。这些测试验证接口、协议和传输逻辑，使用合成数据与黄金签名向量，不是对所有公网内容的播放保证。
+本地 0.2.2 应看到全部 **41 项测试通过**；拉取更新后可核对 `package.json` 的版本为 0.2.2。这些测试验证接口、协议和传输逻辑，使用合成数据与黄金签名向量，不是对所有公网内容的播放保证。
 
 从 GitHub 下载 ZIP 也可以：解压后进入其中的 `services/hongguo-worker` 文件夹，再执行 `npm ci` 和 `npm test`。**要进入这个子目录，不能在仓库首页目录直接部署。** 当前目录应同时看得到 `package.json`、`package-lock.json`、`wrangler.jsonc` 和 `src`。
 

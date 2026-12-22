@@ -5,7 +5,7 @@ import { provider } from './provider.mjs';
 import moduleTemplate from './module-template.mjs';
 
 const CHUNK = 1024 * 1024;
-const VERSION = '0.2.1';
+const VERSION = '0.2.2';
 
 export function byteRange(value, total) {
   if (!Number.isSafeInteger(total) || total < 1) return null;
@@ -108,7 +108,7 @@ export function createWorker(content = provider) {
           prepared.dispose?.();
           return json(200, { path: `/api/episodes/${id}/stream`, contentType: 'video/mp4' }, method);
         }
-        if (activeStreams >= 4) return json(503, { error: '当前节点正在处理其他播放，请稍后重试' }, method);
+        if (activeStreams >= 16) return json(503, { error: '当前节点正在处理其他播放，请稍后重试' }, method);
         activeStreams++;
         let prepared, reader;
         let released = false;

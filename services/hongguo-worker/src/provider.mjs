@@ -276,7 +276,7 @@ export function createProvider({
   }
   function store(map, key, value, ttl) {
     map.delete(key); map.set(key, { value, expires: now() + ttl });
-    const maximum = map === streams ? 2 : 24; while (map.size > maximum) map.delete(map.keys().next().value);
+    const maximum = map === streams ? 4 : 24; while (map.size > maximum) map.delete(map.keys().next().value);
     return value;
   }
   async function upstream(input, init = {}) {
@@ -527,7 +527,7 @@ export function createProvider({
     },
     async stream(id,fresh=false,options={}) {
       identifier(id); checkAbort(options.signal); if(fresh)streams.delete(id);
-      let prepared=cached(streams,id,2); if(!prepared)prepared=store(streams,id,await resolve(id,{...options,signal:linkedSignal(options.signal,AbortSignal.timeout(preparationTimeout))}),90000);
+      let prepared=cached(streams,id,4); if(!prepared)prepared=store(streams,id,await resolve(id,{...options,signal:linkedSignal(options.signal,AbortSignal.timeout(preparationTimeout))}),300000);
       const controller=new AbortController(); let disposed=false;
       const signal=linkedSignal(options.signal,controller.signal);
       function valid(start,end) {
